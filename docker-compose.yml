@@ -8,7 +8,7 @@ services:
     security_opt: [no-new-privileges:true]
     environment:
       - CLOUDFLARE_API_TOKEN=${CF_API_TOKEN:?must be set}
-      - DOMAINS=timing.website,www.timing.website
+      - DOMAINS=${APP_DOMAIN:?APP_DOMAIN must be set},www.${APP_DOMAIN}
       - PROXIED=false
       - IP4_PROVIDER=url:https://api64.ipify.org
       - IP6_PROVIDER=none
@@ -27,7 +27,7 @@ services:
     expose:
       - "8000"
     ports:
-      - "127.0.0.1:8001:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       DB_HOST: timing_db
       DB_PORT: 5432
@@ -104,8 +104,8 @@ services:
     container_name: timing_nginx
     restart: unless-stopped
     ports:
-      - "18080:80"
-      - "18443:443"
+      - "80:80"
+      - "443:443"
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set}
       MAILPIT_PANEL_PASSWORD: ${MAILPIT_PANEL_PASSWORD:-demo2024}
@@ -158,16 +158,14 @@ services:
     networks:
       - timing_net
 
-  # Локальный перехватчик писем для разработки: принимает всё, ничего не
-  # отправляет наружу. Запуск: docker compose --profile mailpit up -d mailpit
-  # Письма видны на http://localhost:8025 и через сайт — https://timing.myftp.org/mailpit/
-  # (nginx, за basic-auth: логин timing, пароль — MAILPIT_PANEL_PASSWORD).
-  # SMTP — localhost:1025.
+  # Перехватчик писем: принимает всё, наружу не отправляет. Бэкенд шлёт сюда,
+  # когда SMTP_HOST=mailpit (значение по умолчанию в .env.example-образцах).
+  # Панель: /mailpit/ на сайте (nginx, basic-auth, пароль — MAILPIT_PANEL_PASSWORD)
+  # или http://127.0.0.1:8025. SMTP — mailpit:1025.
   mailpit:
     image: axllent/mailpit:latest
     container_name: timing_mailpit
     restart: unless-stopped
-    profiles: ["mailpit"]
     environment:
       - MP_WEBROOT=/mailpit/
     ports:

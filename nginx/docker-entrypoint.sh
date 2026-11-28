@@ -33,9 +33,9 @@ else
     fi
 fi
 
-# Пароль панельки Mailpit (https://timing.myftp.org/mailpit/): htpasswd
-# генерируем при старте из MAILPIT_PANEL_PASSWORD, файл auth_basic в
-# конфиге обязателен — без него nginx не стартует.
+# Пароль панельки Mailpit (/mailpit/): htpasswd генерируем при старте из
+# MAILPIT_PANEL_PASSWORD, файл auth_basic в конфиге обязателен — без него
+# nginx не стартует.
 HASH=$(printf '%s' "${MAILPIT_PANEL_PASSWORD:-demo2024}" | openssl passwd -apr1 -stdin)
 printf 'timing:%s\n' "$HASH" > /etc/nginx/mailpit.htpasswd
 
