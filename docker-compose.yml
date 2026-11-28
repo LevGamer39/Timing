@@ -1,4 +1,19 @@
 services:
+  ddns:
+    image: favonia/cloudflare-ddns:1
+    container_name: timing_ddns
+    restart: unless-stopped
+    cap_drop: [all]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    environment:
+      - CLOUDFLARE_API_TOKEN=${CF_API_TOKEN:?must be set}
+      - DOMAINS=timing.website,www.timing.website
+      - PROXIED=false
+      - IP4_PROVIDER=url:https://api64.ipify.org
+      - IP6_PROVIDER=none
+    networks: [timing_net]
+
   backend:
     build: ./backend
     image: ghcr.io/levgamer39/timing/backend:latest
@@ -12,7 +27,7 @@ services:
     expose:
       - "8000"
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8000"
     environment:
       DB_HOST: timing_db
       DB_PORT: 5432
@@ -37,6 +52,10 @@ services:
     environment:
       # -1 — загруженная модель не выгружается из памяти: ответы без ожидания загрузки.
       OLLAMA_KEEP_ALIVE: "-1"
+      # Один слот генерации: на CPU параллельные ответы вдвое медленнее
+      # каждый. Очередь держит бэкенд (AI_MAX_CONCURRENCY).
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
       - ollama_data:/root/.ollama
     expose:
@@ -85,8 +104,8 @@ services:
     container_name: timing_nginx
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "18080:80"
+      - "18443:443"
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set}
       MAILPIT_PANEL_PASSWORD: ${MAILPIT_PANEL_PASSWORD:-demo2024}
@@ -140,15 +159,17 @@ services:
       - timing_net
 
   # Локальный перехватчик писем для разработки: принимает всё, ничего не
-  # отправляет наружу. Запускается вместе со всеми сервисами.
-  # Письма видны на http://localhost:8025 и через сайт — https://timing.website/mailpit/
+  # отправляет наружу. Запуск: docker compose --profile mailpit up -d mailpit
+  # Письма видны на http://localhost:8025 и через сайт — https://timing.myftp.org/mailpit/
   # (nginx, за basic-auth: логин timing, пароль — MAILPIT_PANEL_PASSWORD).
   # SMTP — localhost:1025.
   mailpit:
     image: axllent/mailpit:latest
     container_name: timing_mailpit
     restart: unless-stopped
-    command: ["--webroot=/mailpit/"]
+    profiles: ["mailpit"]
+    environment:
+      - MP_WEBROOT=/mailpit/
     ports:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"

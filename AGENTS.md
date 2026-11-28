@@ -38,6 +38,7 @@ Timing/
 │   ├── tests/                   # pytest, требует PostgreSQL
 │   ├── Dockerfile
 │   ├── pytest.ini
+│   ├── loadtest.py              # нагрузочный замер реального сервера
 │   ├── requirements.txt
 │   ├── requirements-dev.txt
 │   └── data/                    # остатки SQLite, см. «Известные проблемы»
@@ -422,6 +423,23 @@ pytest
   отклоняет зарезервированные TLD вроде `.local`.
 - Домен `@test.local` годится для сырых строк, но не для `EmailStr`.
 
+### Нагрузка
+
+`backend/loadtest.py` — не pytest, а замер реального сервера: N виртуальных
+пользователей гоняют те же эндпоинты, что и экраны, и печатают rps,
+p50/p90/p99 и самые медленные ручки. Только чтение, демо-данные не портит.
+
+```powershell
+$env:PYTHONIOENCODING="utf-8"   # иначе кириллица падает на cp1252
+python backend/loadtest.py --base https://timing.website --users 30 --seconds 45
+python backend/loadtest.py --base https://timing.website --ai 2   # очередь ИИ
+```
+
+Замеры на Pi 5 (4 ядра): один uvicorn-воркер держит ~45 rps, 30 «пользователей»
+(32 rps) — p50 13 мс, ошибок нет; 100 пользователей упираются в потолок
+(p99 20 с). Один ответ Qwen2.5-3B — ~52 с, два параллельных — по ~90 с,
+поэтому ИИ и ограничен очередью в один слот.
+
 ---
 
 ## Development Workflow
@@ -523,6 +541,13 @@ AI_COMPACT_KEEP=20
 AI_SUMMARY_CHARS=2000
 AI_CHAT_TITLE_CHARS=60
 AI_PROMPT_EXTRA=
+
+# Очередь к модели: на CPU параллельные ответы только медленнее.
+# AI_ENABLED=false выключает ИИ целиком (фронт покажет запасной ответ).
+AI_ENABLED=true
+AI_MAX_CONCURRENCY=1
+AI_QUEUE_MAX=6
+AI_QUEUE_TIMEOUT=90
 
 APP_DOMAIN=timing.myftp.org
 APP_URL=https://timing.myftp.org

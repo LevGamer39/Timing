@@ -10,6 +10,11 @@ http {
     sendfile      on;
     keepalive_timeout 65;
 
+    # 30 браузеров открывают ~6 соединений каждый: с accept_mutex on
+    # рукопожатия идут по одному, и первый заход растягивается на десятки
+    # секунд. off раздаёт их всем воркерам сразу.
+    accept_mutex off;
+
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml;
 
@@ -46,7 +51,9 @@ http {
             proxy_set_header   X-Real-IP $remote_addr;
             proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header   X-Forwarded-Proto $scheme;
-            proxy_read_timeout 120s;
+            # Ответ модели на Pi 5 идёт ~50 с, а чат может переспросить —
+            # 120 с обрывали запрос раньше, чем бэкенд отдавал ответ.
+            proxy_read_timeout 300s;
         }
 
         location /ws/ {
@@ -67,6 +74,8 @@ http {
             resolver 127.0.0.11;
             set $mailpit_upstream http://mailpit:8025;
             proxy_pass $mailpit_upstream;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
         }

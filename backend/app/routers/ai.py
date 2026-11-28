@@ -9,9 +9,11 @@
 фантомные действия и двойной запрос к модели (раньше это давало до 85 секунд
 и HTTP 500 по таймауту) больше не нужны.
 """
+import asyncio
 import copy
 import json
 import re
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 import httpx
@@ -761,6 +763,43 @@ async def _ensure_history_budget(chat: AIChat, db: Session) -> None:
 # Ollama
 
 
+_ai_slots: asyncio.Semaphore | None = None
+_ai_waiting = 0
+
+
+@asynccontextmanager
+async def _ai_slot():
+    """Один ответ модели за раз.
+
+    На слабом CPU параллельная генерация не ускоряет, а только растягивает
+    каждый ответ: два запроса идут вдвое дольше. Поэтому модель получает
+    строго ``AI_MAX_CONCURRENCY`` запросов, остальные ждут в очереди, а
+    сверх ``AI_QUEUE_MAX`` сразу получают 429 — фронт показывает запасной
+    ответ вместо минутного ожидания.
+
+    Очередь живёт в памяти процесса: при ``--workers N`` лимит умножается
+    на N. Держим один воркер, иначе ИИ снова начнёт отвечать параллельно.
+    """
+    global _ai_slots, _ai_waiting
+    if not config.AI_ENABLED:
+        raise HTTPException(503, "AI is disabled")
+    if _ai_slots is None:
+        _ai_slots = asyncio.Semaphore(max(1, config.AI_MAX_CONCURRENCY))
+    if _ai_waiting >= config.AI_QUEUE_MAX:
+        raise HTTPException(429, "AI is busy, try again later")
+    _ai_waiting += 1
+    try:
+        await asyncio.wait_for(_ai_slots.acquire(), config.AI_QUEUE_TIMEOUT)
+    except TimeoutError:
+        raise HTTPException(503, "AI is busy, try again later") from None
+    finally:
+        _ai_waiting -= 1
+    try:
+        yield
+    finally:
+        _ai_slots.release()
+
+
 async def _call_ollama(
     messages: list[dict],
     tools: list[dict] | None = None,
@@ -792,12 +831,13 @@ async def _call_ollama(
         payload["tools"] = tools
 
     try:
-        async with httpx.AsyncClient(timeout=config.AI_TIMEOUT) as client:
-            response = await client.post(
-                f"{config.OLLAMA_URL}/api/chat", json=payload
-            )
-            response.raise_for_status()
-            return response.json().get("message") or {}
+        async with _ai_slot():
+            async with httpx.AsyncClient(timeout=config.AI_TIMEOUT) as client:
+                response = await client.post(
+                    f"{config.OLLAMA_URL}/api/chat", json=payload
+                )
+                response.raise_for_status()
+                return response.json().get("message") or {}
     except httpx.HTTPStatusError as exc:
         # Модель без поддержки tools: повторяем как обычный чат, без действий.
         if tools and exc.response.status_code == 400:

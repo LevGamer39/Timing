@@ -150,6 +150,15 @@ AI_CHAT_TITLE_CHARS = _int("AI_CHAT_TITLE_CHARS", 60)
 # Дополнительные инструкции в system prompt: правятся без релиза кода.
 AI_PROMPT_EXTRA = _str("AI_PROMPT_EXTRA", "")
 
+# Модель на Pi 5 отвечает ~50 секунд, поэтому параллельные запросы только
+# растягивают каждый ответ. Очередь: AI_MAX_CONCURRENCY одновременно,
+# AI_QUEUE_MAX ждущих, дольше AI_QUEUE_TIMEOUT секунд не ждём.
+# AI_ENABLED=false — ИИ выключен целиком (фронт покажет запасной ответ).
+AI_ENABLED = _bool("AI_ENABLED", True)
+AI_MAX_CONCURRENCY = _int("AI_MAX_CONCURRENCY", 1)
+AI_QUEUE_MAX = _int("AI_QUEUE_MAX", 6)
+AI_QUEUE_TIMEOUT = _int("AI_QUEUE_TIMEOUT", 90)
+
 # ─── OAuth Яндекса ────────────────────────────────────────────────────────────
 YANDEX_CLIENT_ID = _str("YANDEX_CLIENT_ID", "")
 YANDEX_CLIENT_SECRET = _str("YANDEX_CLIENT_SECRET", "")

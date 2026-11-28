@@ -598,3 +598,52 @@ def test_chat_is_closed_for_teachers():
     with pytest.raises(HTTPException) as error:
         guard(teacher)
     assert error.value.status_code == 403
+
+
+def test_ai_queue_runs_one_request_at_a_time(monkeypatch):
+    """Второй запрос ждёт, третий при полной очереди получает 429."""
+    monkeypatch.setattr(config, "AI_MAX_CONCURRENCY", 1)
+    monkeypatch.setattr(config, "AI_QUEUE_MAX", 1)
+    ai._ai_slots = None
+    ai._ai_waiting = 0
+
+    async def scenario():
+        inside = peak = 0
+
+        async def worker(hold):
+            nonlocal inside, peak
+            async with ai._ai_slot():
+                inside += 1
+                peak = max(peak, inside)
+                await asyncio.sleep(hold)
+                inside -= 1
+
+        first = asyncio.create_task(worker(0.2))
+        await asyncio.sleep(0.05)
+        second = asyncio.create_task(worker(0))
+        await asyncio.sleep(0.05)
+        with pytest.raises(HTTPException) as error:
+            async with ai._ai_slot():
+                pass
+        await asyncio.gather(first, second)
+        return peak, error.value.status_code
+
+    try:
+        peak, status = asyncio.run(scenario())
+    finally:
+        ai._ai_slots = None
+        ai._ai_waiting = 0
+    assert peak == 1
+    assert status == 429
+
+
+def test_ai_disabled_answers_503(monkeypatch):
+    monkeypatch.setattr(config, "AI_ENABLED", False)
+
+    async def scenario():
+        async with ai._ai_slot():
+            pass
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(scenario())
+    assert error.value.status_code == 503

@@ -37,6 +37,8 @@ async def _warmup_ai() -> None:
 
     if not config.OLLAMA_URL or not config.OLLAMA_MODEL:
         return
+    if not config.AI_ENABLED:
+        return
     try:
         async with httpx.AsyncClient(timeout=180) as client:
             await client.post(

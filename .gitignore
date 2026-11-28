@@ -194,3 +194,8 @@ bot/data/*.json
 # вложения внутренней почты
 backend/data/uploads/
 backend-data/
+/nginx/certbot/conf/accounts
+/nginx/certbot/conf/archive
+/nginx/certbot/conf/live
+/nginx/certbot/conf/renewal
+/nginx/certbot/www
