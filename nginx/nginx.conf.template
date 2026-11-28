@@ -2,6 +2,11 @@ worker_processes auto;
 
 events {
     worker_connections 1024;
+
+    # 30 браузеров открывают ~6 соединений каждый: с accept_mutex on
+    # рукопожатия идут по одному, и первый заход растягивается на десятки
+    # секунд. off раздаёт их всем воркерам сразу.
+    accept_mutex off;
 }
 
 http {
@@ -9,11 +14,6 @@ http {
     default_type  application/octet-stream;
     sendfile      on;
     keepalive_timeout 65;
-
-    # 30 браузеров открывают ~6 соединений каждый: с accept_mutex on
-    # рукопожатия идут по одному, и первый заход растягивается на десятки
-    # секунд. off раздаёт их всем воркерам сразу.
-    accept_mutex off;
 
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml;
