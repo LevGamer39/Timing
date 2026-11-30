@@ -536,7 +536,7 @@ def _ensure_demo_data() -> None:
             # Строки вложений для файлов задания (сами файлы — в репозитории).
             import pathlib
             for f in materials_files:
-                p = pathlib.Path(__file__).resolve().parents[2] / "data" / "uploads" / "mail" / f["token"]
+                p = pathlib.Path(__file__).resolve().parents[1] / "data" / "uploads" / "mail" / f["token"]
                 if p.is_file() and not db.query(MailFile).filter(MailFile.token == f["token"]).first():
                     db.add(MailFile(token=f["token"], name=f["name"], path=str(p), size=f["size"], uploader_id=teacher.id))
             materials = db.query(Assignment).filter(

@@ -16,7 +16,15 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import Assignment, MailFile, Message, User, UserRole
+from app.models import (
+    Assignment,
+    ClassMembership,
+    MailFile,
+    Message,
+    ParentStudent,
+    User,
+    UserRole,
+)
 
 router = APIRouter(prefix="/api/messages", tags=["messages"])
 
@@ -295,54 +303,61 @@ def cleanup_orphan_attachments(
     return removed
 
 
+def _attachment_allowed(
+    db: Session, row: MailFile, token: str, user: User
+) -> bool:
+    """Автор, админ, получатель письма, учитель класса или ученик/родитель."""
+    if row.uploader_id == user.id or user.role == UserRole.admin:
+        return True
+    if any(
+        token in (message.files or "")
+        for message in db.query(Message)
+        .filter(
+            Message.recipient_id == user.id,
+            Message.deleted_by_recipient.is_(False),
+        )
+        .all()
+    ):
+        return True
+    # Файл задания: учитель класса, ученик класса или родитель ученика.
+    child_ids: list[int] = []
+    if user.role == UserRole.parent:
+        child_ids = [
+            row[0]
+            for row in db.query(ParentStudent.student_id)
+            .filter(ParentStudent.parent_id == user.id)
+            .all()
+        ]
+    for assignment in db.query(Assignment).all():
+        try:
+            data = json.loads(assignment.files or "[]")
+        except Exception:
+            continue
+        tokens = {x.get("token") for x in data if isinstance(x, dict)}
+        if token not in tokens:
+            continue
+        if assignment.teacher_id == user.id:
+            return True
+        students = [user.id, *child_ids]
+        if db.query(ClassMembership).filter(
+            ClassMembership.class_id == assignment.class_id,
+            ClassMembership.student_id.in_(students),
+        ).first():
+            return True
+    return False
+
+
 @router.get("/attachments/{token}")
 def download_attachment(
     token: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Скачивание: автор или получатель письма с этим вложением."""
+    """Скачивание: автор, получатель письма или участник задания."""
     row = db.query(MailFile).filter(MailFile.token == token).first()
     if not row:
         raise HTTPException(404, "File not found")
-    allowed = row.uploader_id == current_user.id
-    if not allowed and current_user.role == UserRole.admin:
-        allowed = True
-    if not allowed:
-        messages = (
-            db.query(Message)
-            .filter(
-                Message.recipient_id == current_user.id,
-                Message.deleted_by_recipient.is_(False),
-            )
-            .all()
-        )
-        allowed = any(
-            token in (message.files or "") for message in messages
-        )
-    if not allowed:
-        # Файл задания: учитель класса или ученик классаAssignment
-        from app.models import Assignment, ClassMembership
-        import json
-
-        for assignment in db.query(Assignment).all():
-            try:
-                data = json.loads(assignment.files or "[]")
-            except Exception:
-                continue
-            tokens = {x.get("token") for x in data if isinstance(x, dict)}
-            if token not in tokens:
-                continue
-            if assignment.teacher_id == current_user.id:
-                allowed = True
-                break
-            if db.query(ClassMembership).filter(
-                ClassMembership.class_id == assignment.class_id,
-                ClassMembership.student_id == current_user.id,
-            ).first():
-                allowed = True
-                break
-    if not allowed:
+    if not _attachment_allowed(db, row, token, current_user):
         raise HTTPException(404, "File not found")
     path = Path(row.path)
     if not path.is_file():
@@ -372,42 +387,7 @@ def render_attachment_page(
     row = db.query(MailFile).filter(MailFile.token == token).first()
     if not row:
         raise HTTPException(404, "File not found")
-
-    allowed = row.uploader_id == current_user.id
-    if not allowed and current_user.role == UserRole.admin:
-        allowed = True
-    if not allowed:
-        allowed = any(
-            token in (message.files or "")
-            for message in db.query(Message)
-            .filter(
-                Message.recipient_id == current_user.id,
-                Message.deleted_by_recipient.is_(False),
-            )
-            .all()
-        )
-    if not allowed:
-        from app.models import Assignment, ClassMembership
-        import json
-
-        for assignment in db.query(Assignment).all():
-            try:
-                data = json.loads(assignment.files or "[]")
-            except Exception:
-                continue
-            tokens = {x.get("token") for x in data if isinstance(x, dict)}
-            if token not in tokens:
-                continue
-            if assignment.teacher_id == current_user.id:
-                allowed = True
-                break
-            if db.query(ClassMembership).filter(
-                ClassMembership.class_id == assignment.class_id,
-                ClassMembership.student_id == current_user.id,
-            ).first():
-                allowed = True
-                break
-    if not allowed:
+    if not _attachment_allowed(db, row, token, current_user):
         raise HTTPException(404, "File not found")
 
     path = Path(row.path)

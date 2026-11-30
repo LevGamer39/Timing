@@ -126,6 +126,48 @@ def test_delete_attachment_keeps_attached_file(
     assert path.exists()
 
 
+# Файлы задания: ученик класса и его родитель, но не посторонний
+
+
+def _assignment_file(db, teacher, tmp_path, token, assignment):
+    row, _ = _attachment(db, teacher, tmp_path, token)
+    assignment.files = json.dumps([{"token": row.token, "name": "f.txt"}])
+    db.flush()
+    return row
+
+
+def test_assignment_file_visible_to_class_student(
+    db, teacher, student, tmp_path, populated_class, make_assignment
+):
+    assignment = make_assignment()
+    row = _assignment_file(db, teacher, tmp_path, "1" * 48, assignment)
+
+    assert messages_router._attachment_allowed(
+        db, row, row.token, student
+    )
+
+
+def test_assignment_file_visible_to_parent_of_student(
+    db, teacher, parent, tmp_path, populated_class, make_assignment
+):
+    assignment = make_assignment()
+    row = _assignment_file(db, teacher, tmp_path, "2" * 48, assignment)
+
+    assert messages_router._attachment_allowed(db, row, row.token, parent)
+
+
+def test_assignment_file_hidden_from_stranger(
+    db, teacher, tmp_path, populated_class, make_assignment, make_user
+):
+    stranger = make_user("stranger@test.local", UserRole.student)
+    assignment = make_assignment()
+    row = _assignment_file(db, teacher, tmp_path, "3" * 48, assignment)
+
+    assert not messages_router._attachment_allowed(
+        db, row, row.token, stranger
+    )
+
+
 def test_cleanup_removes_only_stale_unattached(
     db, teacher, student, tmp_path
 ):
